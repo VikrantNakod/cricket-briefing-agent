@@ -1,0 +1,281 @@
+import asyncio
+from datetime import date, datetime, timezone
+import json
+from pathlib import Path
+import re
+import time
+
+from pydantic_ai.messages import (
+    FunctionToolCallEvent,
+    FunctionToolResultEvent,
+    OutputToolResultEvent,
+    PartDeltaEvent,
+    PartStartEvent,
+    TextPart,
+    TextPartDelta,
+)
+from pydantic_ai.run import AgentRunResultEvent
+from starlette.applications import Starlette
+from starlette.responses import FileResponse, JSONResponse, StreamingResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
+
+from agent.cricket_agent import cricket_agent
+from agent.curator import curator_agent
+from ingestion.cricinfo import fetch_live_scores
+from ingestion.refresh import refresh_all
+from storage.db import CricketStore
+
+APP_DIR = Path(__file__).resolve().parent
+STATIC_DIR = APP_DIR / "static"
+
+store = CricketStore()
+
+INTERNATIONAL_TEAMS = (
+    "india", "australia", "england", "south africa", "new zealand", "pakistan",
+    "sri lanka", "bangladesh", "west indies", "afghanistan", "zimbabwe", "ireland",
+    "netherlands", "scotland", "namibia", "nepal", "uae", "united arab emirates",
+    "usa", "canada", "oman", "kuwait", "jersey", "italy", "uganda", "bahrain",
+    "maldives", "bhutan", "thailand", "singapore", "papua new guinea",
+)
+
+DOMESTIC_EXCLUSIONS = (
+    "under-19", "u19", "u-19", " a ", "women's a", "sheffield shield", "plunket",
+    "ranji", "syed mushtaq ali", "wbbl", "bbl", "ipl", "ilt20", "psl", "cpl",
+    "county", "vitality", "super smash", "quaid-e-azam", "csa 4-day",
+)
+
+FINISHED_MARKERS = ("won by", "match drawn", "match tied", "no result", "abandoned")
+
+_last_score_sync = 0.0
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload)}\n\n"
+
+
+def _is_international(text: str) -> bool:
+    low = f" {text.lower()} "
+    if any(ex in low for ex in DOMESTIC_EXCLUSIONS):
+        return False
+    team_hits = sum(1 for t in INTERNATIONAL_TEAMS if re.search(rf"\b{re.escape(t)}\b", low))
+    return team_hits >= 2 or any(k in low for k in ("test", "odi", "t20i", "icc"))
+
+
+def _is_live_match(title: str, summary: str) -> bool:
+    combined = f"{title} {summary}".lower()
+    if any(m in combined for m in FINISHED_MARKERS):
+        return False
+    return bool(re.search(r"\b\d+/\d+\b|\b\d+-\d+\b|\*", title))
+
+
+async def index(request):
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+async def service_worker(request):
+    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
+
+
+async def get_brief(request):
+    today = date.today().isoformat()
+    saved = store.get_daily_briefing(today)
+    return JSONResponse(saved or {"brief_date": today, "brief": None, "trace": []})
+
+
+async def get_live_international_scores(request):
+    global _last_score_sync
+    now_ts = time.time()
+    if now_ts - _last_score_sync > 120:
+        try:
+            fresh = await asyncio.to_thread(fetch_live_scores, 25)
+            store.upsert_live_scores(fresh)
+            _last_score_sync = now_ts
+        except Exception as exc:
+            print(f"[scores] Live RSS refresh skipped: {exc}")
+
+    rows = store.query(
+        """
+        SELECT match_id, title, summary, url, fetched_at
+        FROM live_scores
+        ORDER BY fetched_at DESC
+        LIMIT 25
+        """
+    )
+
+    live_intl = []
+    for r in rows:
+        combined = f"{r['title']} {r['summary']}"
+        if _is_international(combined) and _is_live_match(r["title"], r["summary"]):
+            live_intl.append(
+                {
+                    "title": r["title"],
+                    "summary": r["summary"],
+                    "url": r["url"],
+                }
+            )
+
+    return JSONResponse({"live_count": len(live_intl), "matches": live_intl})
+
+
+async def refresh_brief(request):
+    """Stream the live ingestion + Plan -> Act -> Verify curator loop via SSE."""
+
+    async def event_stream():
+        target_date = date.today().isoformat()
+        t0 = time.perf_counter()
+        trace: list[dict] = []
+
+        def emit_step(step: dict) -> str:
+            trace.append(step)
+            return _sse({"type": "trace", "step": step})
+
+        try:
+            yield emit_step({"step": "ingest", "label": "Syncing ESPNcricinfo, official boards & weather", "ms": 0.0})
+            sync_stats = await asyncio.to_thread(refresh_all)
+            elapsed = round((time.perf_counter() - t0) * 1000, 1)
+            yield emit_step(
+                {
+                    "step": "plan",
+                    "label": (
+                        f"Synced {sync_stats.get('news_articles_upserted', 0)} articles "
+                        f"({sync_stats.get('official_board_articles', 0)} official boards) — starting Curator"
+                    ),
+                    "ms": elapsed,
+                }
+            )
+
+            prompt = (
+                f"Curate today's ({target_date}) Top 5 Cricket Brief from the latest official board releases, "
+                "scores, news, and venue weather. Keep every fact strictly grounded in your MCP tools."
+            )
+            final_brief = None
+
+            async with curator_agent.run_stream_events(prompt) as events:
+                async for event in events:
+                    elapsed = round((time.perf_counter() - t0) * 1000, 1)
+                    if isinstance(event, FunctionToolCallEvent):
+                        yield emit_step(
+                            {
+                                "step": "tool_call",
+                                "tool": event.part.tool_name,
+                                "args": event.part.args_as_dict(),
+                                "ms": elapsed,
+                            }
+                        )
+                    elif isinstance(event, (FunctionToolResultEvent, OutputToolResultEvent)):
+                        part = event.part
+                        is_retry = getattr(part, "outcome", None) == "retried"
+                        yield emit_step(
+                            {
+                                "step": "retry" if is_retry else "tool_result",
+                                "tool": getattr(part, "tool_name", "output_validator"),
+                                "ms": elapsed,
+                            }
+                        )
+                    elif isinstance(event, AgentRunResultEvent):
+                        final_brief = event.result.output
+                        yield emit_step(
+                            {
+                                "step": "verified",
+                                "label": f"Verified {len(final_brief.stories)} grounded stories against DuckDB",
+                                "ms": elapsed,
+                            }
+                        )
+
+            if final_brief is None:
+                yield _sse({"type": "error", "message": "Curator finished without producing a brief."})
+                return
+
+            now = datetime.now(timezone.utc).isoformat()
+            payload = final_brief.model_dump()
+            store.save_daily_briefing(target_date, payload, trace, now)
+
+            yield _sse(
+                {
+                    "type": "done",
+                    "payload": {
+                        "brief_date": target_date,
+                        "brief": payload,
+                        "trace": trace,
+                        "generated_at": now,
+                    },
+                }
+            )
+        except Exception as exc:
+            yield _sse({"type": "error", "message": f"Refresh failed: {exc}"})
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+async def chat_followup(request):
+    """Stream AI Cricket Scout follow-ups with live MCP tool call traces."""
+    body = await request.json()
+    message = (body.get("message") or "").strip()
+    story_context = body.get("story_context")
+    history = body.get("history") or []
+
+    if not message:
+        return JSONResponse({"error": "Empty message"}, status_code=400)
+
+    today = date.today().isoformat()
+    saved = store.get_daily_briefing(today)
+    brief_summary = ""
+    if saved and saved.get("brief"):
+        stories = saved["brief"].get("stories", [])
+        lines = [
+            f"#{s['rank']} [{s.get('source_name', 'Media')}] {s['headline']} — {s['takeaway']}"
+            for s in stories
+        ]
+        brief_summary = "Pinned Today's Top 5 Brief:\n" + "\n".join(lines) + "\n\n"
+
+    history_block = ""
+    if history:
+        turns = [f"{h.get('role', 'user').upper()}: {h.get('content', '')}" for h in history[-6:]]
+        history_block = "Recent conversation:\n" + "\n".join(turns) + "\n\n"
+
+    focus_block = f"Selected story context: {story_context}\n\n" if story_context else ""
+    full_prompt = f"{brief_summary}{history_block}{focus_block}User question: {message}"
+
+    async def event_stream():
+        t0 = time.perf_counter()
+        final_output = ""
+        try:
+            async with cricket_agent.run_stream_events(full_prompt) as events:
+                async for event in events:
+                    if isinstance(event, FunctionToolCallEvent):
+                        yield _sse(
+                            {
+                                "type": "tool_call",
+                                "tool": event.part.tool_name,
+                                "args": event.part.args_as_dict(),
+                            }
+                        )
+                    elif isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
+                        if event.part.content:
+                            yield _sse({"type": "delta", "text": event.part.content})
+                    elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
+                        if event.delta.content_delta:
+                            yield _sse({"type": "delta", "text": event.delta.content_delta})
+                    elif isinstance(event, AgentRunResultEvent):
+                        final_output = str(event.result.output)
+
+            elapsed_s = round(time.perf_counter() - t0, 2)
+            yield _sse({"type": "done", "output": final_output, "elapsed_s": elapsed_s})
+        except Exception as exc:
+            yield _sse({"type": "error", "message": f"Scout error: {exc}"})
+
+    return StreamingResponse(event_stream(), media_type="text/event-stream")
+
+
+routes = [
+    Route("/", index),
+    Route("/sw.js", service_worker),
+    Route("/api/brief", get_brief),
+    Route("/api/brief/refresh", refresh_brief, methods=["POST"]),
+    Route("/api/chat", chat_followup, methods=["POST"]),
+    Route("/api/scores", get_live_international_scores),
+    Mount("/static", app=StaticFiles(directory=str(STATIC_DIR)), name="static"),
+]
+
+app = Starlette(routes=routes)

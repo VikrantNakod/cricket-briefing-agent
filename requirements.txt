@@ -1,0 +1,10 @@
+﻿pydantic-ai
+fastmcp
+duckdb
+starlette
+uvicorn
+python-dotenv
+httpx
+feedparser
+ddgs
+pytest

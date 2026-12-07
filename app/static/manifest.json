@@ -1,0 +1,17 @@
+{
+  "name": "PitchPulse — AI Cricket Brief",
+  "short_name": "PitchPulse",
+  "description": "Agentic daily cricket briefing with live MCP tool trace and interactive follow-up Q&A.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f6f4ec",
+  "theme_color": "#2f4024",
+  "icons": [
+    {
+      "src": "/static/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

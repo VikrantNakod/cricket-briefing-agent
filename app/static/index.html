@@ -1,0 +1,923 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#2f4024" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/static/manifest.json" />
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Outfit:wght@600;700;800&display=swap" rel="stylesheet" />
+  <title>PitchPulse — AI Cricket Brief</title>
+  <style>
+    :root {
+      --bg: #f6f4ec;
+      --chat-bg: #ece9de;
+      --surface: #ffffff;
+      --surface-soft: #f2f4ec;
+      --border: #dcd8c8;
+      --olive-dark: #2f4024;
+      --olive: #485f36;
+      --olive-soft: #e7eedf;
+      --carrot: #e86a20;
+      --carrot-hover: #d15a14;
+      --carrot-soft: #fdeee4;
+      --text: #1a2116;
+      --text-body: #485243;
+      --muted: #6c7566;
+      --header-h: 64px;
+      --shadow-sm: 0 2px 8px rgba(47, 64, 36, 0.06);
+      --shadow-md: 0 6px 18px rgba(47, 64, 36, 0.09);
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      overflow: hidden;
+    }
+    h1, h2, h3, h4 {
+      font-family: "Outfit", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    /* Deep Olive Top Bar */
+    header {
+      height: var(--header-h);
+      background: var(--olive-dark);
+      color: #ffffff;
+      border-bottom: 3px solid var(--carrot);
+      padding: 0 20px;
+      display: flex;
+      align-items: center;
+    }
+    .head-inner {
+      width: 100%;
+      max-width: 1560px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 11px; }
+    .brand img { width: 36px; height: 36px; border-radius: 9px; display: block; box-shadow: 0 2px 6px rgba(0,0,0,0.25); }
+    .brand h1 { margin: 0; font-size: 1.24rem; font-weight: 800; letter-spacing: -0.02em; color: #ffffff; }
+    .brand small { display: block; font-size: 0.74rem; color: #c7d5bc; }
+
+    .btn {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      padding: 9px 15px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .btn:hover { border-color: var(--carrot); color: var(--carrot); }
+    .btn-primary {
+      background: var(--carrot);
+      color: #ffffff;
+      border-color: var(--carrot);
+      box-shadow: 0 2px 8px rgba(232, 106, 32, 0.3);
+    }
+    .btn-primary:hover {
+      background: var(--carrot-hover);
+      border-color: var(--carrot-hover);
+      color: #ffffff;
+      transform: translateY(-1px);
+    }
+    .btn-ghost {
+      background: transparent;
+      border-color: #cbc6b5;
+      padding: 6px 11px;
+      font-size: 0.76rem;
+      color: var(--olive-dark);
+    }
+    .btn:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+
+    /* 60:40 Split Workspace */
+    .workspace {
+      height: calc(100dvh - var(--header-h));
+      max-width: 1560px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: minmax(0, 60%) minmax(0, 40%);
+    }
+
+    /* Left 60% — Briefing Pane */
+    .brief-pane {
+      height: 100%;
+      overflow-y: auto;
+      padding: 22px 26px 32px;
+      border-right: 1px solid var(--border);
+    }
+
+    /* Hero Greeting */
+    .hero { margin-bottom: 16px; }
+    .hero-eyebrow {
+      display: inline-block;
+      font-size: 0.74rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.09em;
+      color: var(--carrot);
+      margin-bottom: 4px;
+    }
+    .hero h2 {
+      margin: 0 0 6px;
+      font-size: 1.9rem;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+      line-height: 1.15;
+      color: var(--olive-dark);
+    }
+    .hero p { margin: 0; font-size: 0.92rem; color: var(--muted); }
+
+    /* Glass-Box Agent Trace Strip */
+    .trace-box {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      margin: 14px 0;
+      overflow: hidden;
+      box-shadow: var(--shadow-sm);
+    }
+    .trace-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 11px 15px;
+      cursor: pointer;
+      font-size: 0.83rem;
+    }
+    .trace-status { display: flex; align-items: center; gap: 9px; font-weight: 700; color: var(--olive-dark); }
+    .dot {
+      width: 9px; height: 9px; border-radius: 50%; background: var(--olive);
+      box-shadow: 0 0 0 3px var(--olive-soft);
+    }
+    .dot.pulse {
+      animation: pulse 1s infinite;
+      background: var(--carrot);
+      box-shadow: 0 0 0 4px var(--carrot-soft);
+    }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .trace-steps {
+      border-top: 1px solid var(--border);
+      background: #faf9f4;
+      padding: 10px 15px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.75rem;
+      color: var(--text-body);
+      display: none;
+    }
+    .trace-steps.open { display: block; }
+    .trace-row { display: flex; justify-content: space-between; gap: 10px; padding: 4px 0; }
+    .trace-tag { color: var(--carrot); font-weight: 700; }
+    .trace-ms { color: var(--muted); white-space: nowrap; }
+
+    /* Editor Note & Weather */
+    .editor-note {
+      background: var(--olive-soft);
+      border: 1px solid #cdd9c2;
+      border-left: 4px solid var(--olive);
+      border-radius: 12px;
+      padding: 13px 16px;
+      margin-bottom: 12px;
+      font-size: 0.94rem;
+      font-weight: 500;
+      color: var(--olive-dark);
+    }
+    .weather-strip { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .weather-pill {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--olive-dark);
+      box-shadow: var(--shadow-sm);
+    }
+    .live-strip {
+      display: none;
+      margin: 14px 0 16px;
+      background: var(--olive-dark);
+      color: #ffffff;
+      border-radius: 14px;
+      padding: 12px 14px;
+      box-shadow: var(--shadow-md);
+    }
+    .live-strip.active { display: block; }
+    .live-strip-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.75rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #fdeee4;
+      margin-bottom: 10px;
+    }
+    .live-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: #ffffff;
+    }
+    .live-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--carrot);
+      box-shadow: 0 0 0 4px rgba(232, 106, 32, 0.35);
+      animation: pulse 1.2s infinite;
+    }
+    .live-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+      gap: 10px;
+    }
+    .score-card {
+      display: block;
+      text-decoration: none;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-left: 3px solid var(--carrot);
+      border-radius: 10px;
+      padding: 10px 12px;
+      color: #ffffff;
+      transition: background 0.15s ease;
+    }
+    .score-card:hover { background: rgba(255, 255, 255, 0.14); }
+    .score-card strong { display: block; font-size: 0.88rem; margin-bottom: 3px; }
+    .score-card span { display: block; font-size: 0.76rem; color: #d4e0cc; }
+
+    /* Top 5 Story Cards */
+    .section-title {
+      font-family: "Outfit", sans-serif;
+      font-size: 0.82rem;
+      text-transform: uppercase;
+      letter-spacing: 0.1em;
+      color: var(--olive);
+      margin: 18px 0 12px;
+      font-weight: 800;
+    }
+    .cards { display: grid; gap: 14px; }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 18px 16px;
+      box-shadow: var(--shadow-sm);
+      transition: transform 0.15s ease, box-shadow 0.15s ease, border-color 0.15s ease;
+    }
+    .card:hover {
+      border-color: #b8c4ab;
+      box-shadow: var(--shadow-md);
+      transform: translateY(-1px);
+    }
+    .card.official {
+      border-left: 4px solid var(--carrot);
+    }
+    .card-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 9px;
+    }
+    .badge-group { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+    .rank-num {
+      font-family: "Outfit", sans-serif;
+      font-size: 0.86rem;
+      font-weight: 800;
+      color: var(--carrot);
+      letter-spacing: -0.02em;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: var(--olive-soft);
+      color: var(--olive-dark);
+    }
+    .badge-official {
+      background: var(--carrot);
+      color: #ffffff;
+    }
+    .badge-media {
+      background: #f1efe7;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-weight: 600;
+    }
+    .source-link {
+      font-size: 0.76rem;
+      font-weight: 600;
+      color: var(--olive);
+      text-decoration: none;
+      white-space: nowrap;
+    }
+    .source-link:hover { color: var(--carrot); text-decoration: underline; }
+
+    /* Bigger, Bolder Story Headlines vs Crisp Body */
+    .card h3 {
+      margin: 0 0 8px;
+      font-size: 1.28rem;
+      font-weight: 800;
+      line-height: 1.24;
+      letter-spacing: -0.015em;
+      color: var(--text);
+    }
+    .card p {
+      margin: 0 0 13px;
+      font-size: 0.9rem;
+      line-height: 1.55;
+      color: var(--text-body);
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 7px; }
+    .chip {
+      background: var(--surface-soft);
+      border: 1px solid #d5dbc9;
+      color: var(--olive-dark);
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 0.77rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .chip:hover {
+      background: var(--carrot-soft);
+      border-color: var(--carrot);
+      color: var(--carrot-hover);
+    }
+
+    /* Right 40% — Dedicated Chat Pane */
+    .chat-pane {
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: var(--chat-bg);
+      min-height: 0;
+    }
+    .chat-header {
+      padding: 14px 18px;
+      background: #e5e1d4;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .chat-header h3 { margin: 0; font-size: 1.08rem; font-weight: 800; color: var(--olive-dark); }
+    .chat-header small { display: block; font-size: 0.74rem; color: var(--muted); }
+    .starter-bar {
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      background: rgba(255, 255, 255, 0.55);
+      flex-shrink: 0;
+    }
+    .chat-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-height: 0;
+    }
+    .msg { max-width: 94%; padding: 12px 15px; border-radius: 15px; font-size: 0.89rem; }
+    .msg.user {
+      align-self: flex-end;
+      background: var(--olive);
+      color: #ffffff;
+      font-weight: 500;
+      box-shadow: var(--shadow-sm);
+    }
+    .msg.bot {
+      align-self: flex-start;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      width: 100%;
+      box-shadow: var(--shadow-sm);
+    }
+    .msg-tools {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 0.71rem;
+      font-weight: 600;
+      color: var(--carrot-hover);
+      background: var(--carrot-soft);
+      border-radius: 8px;
+      padding: 5px 8px;
+      margin-bottom: 8px;
+      word-break: break-word;
+    }
+    .msg-body h4 {
+      margin: 12px 0 5px;
+      color: var(--olive-dark);
+      font-size: 1.02rem;
+      font-weight: 800;
+    }
+    .msg-body ul, .msg-body ol { margin: 6px 0; padding-left: 19px; color: var(--text-body); }
+    .msg-body li { margin-bottom: 5px; }
+    .msg-body p { margin: 5px 0; color: var(--text-body); }
+    .msg-body strong { color: var(--text); }
+    .msg-body code {
+      background: var(--olive-soft);
+      color: var(--olive-dark);
+      padding: 1px 5px;
+      border-radius: 5px;
+      font-size: 0.82em;
+    }
+    .table-wrap { overflow-x: auto; margin: 10px 0; }
+    .msg-body table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.8rem;
+    }
+    .msg-body th, .msg-body td {
+      border: 1px solid var(--border);
+      padding: 7px 9px;
+      text-align: left;
+    }
+    .msg-body th {
+      background: var(--olive-dark);
+      color: #ffffff;
+      font-weight: 700;
+    }
+    .msg-body tr:nth-child(even) td { background: #faf9f4; }
+
+    /* Chat Input Inside Right Pane */
+    .composer {
+      flex-shrink: 0;
+      border-top: 1px solid var(--border);
+      background: var(--surface);
+      padding: 12px 16px;
+    }
+    .composer-inner { display: flex; gap: 8px; }
+    .composer input {
+      flex: 1;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 11px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      outline: none;
+    }
+    .composer input:focus {
+      border-color: var(--carrot);
+      background: #ffffff;
+      box-shadow: 0 0 0 3px var(--carrot-soft);
+    }
+
+    /* Subtle scrollbars */
+    .brief-pane::-webkit-scrollbar, .chat-list::-webkit-scrollbar { width: 6px; }
+    .brief-pane::-webkit-scrollbar-thumb, .chat-list::-webkit-scrollbar-thumb {
+      background: #c5c0ae; border-radius: 999px;
+    }
+
+    /* Mobile PWA Fallback (< 900px) */
+    @media (max-width: 900px) {
+      body { overflow: auto; padding-bottom: 78px; }
+      header { position: sticky; top: 0; z-index: 20; }
+      .workspace { height: auto; display: block; }
+      .brief-pane {
+        height: auto;
+        overflow: visible;
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        padding: 16px;
+      }
+      .hero h2 { font-size: 1.55rem; }
+      .card h3 { font-size: 1.18rem; }
+      .chat-pane { height: auto; background: var(--chat-bg); }
+      .chat-list { overflow: visible; padding: 14px 16px 22px; }
+      .composer { position: fixed; bottom: 0; left: 0; right: 0; z-index: 30; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="head-inner">
+      <div class="brand">
+        <img src="/static/icon.svg" alt="PitchPulse" />
+        <div>
+          <h1>PitchPulse</h1>
+          <small id="brief-meta">Loading today's cricket brief...</small>
+        </div>
+      </div>
+      <button id="refresh-btn" class="btn btn-primary" onclick="refreshBrief()">Refresh Brief</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <!-- LEFT 60%: Greeting, Agent Loop Trace, Weather & Top 5 Brief -->
+    <main class="brief-pane">
+      <section class="hero">
+        <div class="hero-eyebrow">Daily Agentic Cricket Desk</div>
+        <h2>Hey Cricket Nerd — Ready for Today's Pitch?</h2>
+        <p>Verified Top 5 headlines, official board releases, live venue weather, and tap-to-investigate follow-ups.</p>
+      </section>
+
+      <section class="trace-box">
+        <div class="trace-header" onclick="toggleTrace()">
+          <div class="trace-status">
+            <span id="trace-dot" class="dot"></span>
+            <span id="trace-summary">Agent Loop Trace</span>
+          </div>
+          <span style="color: var(--muted); font-weight: 600;">Inspect Loop ▾</span>
+        </div>
+        <div id="trace-steps" class="trace-steps"></div>
+      </section>
+
+      <div id="editor-note" class="editor-note" style="display:none;"></div>
+      <div id="weather-strip" class="weather-strip"></div>
+
+    <section id="live-strip" class="live-strip">
+     <div class="live-strip-head">
+       <span class="live-pill"><span class="live-dot"></span> Live International Cricket</span>
+       <span id="live-updated">Auto-refreshing</span>
+     </div>
+     <div id="live-grid" class="live-grid"></div>
+   </section>
+
+      <div class="section-title">Today's Top 5 Cricket Brief</div>
+      <div id="cards" class="cards"></div>
+    </main>
+
+    <!-- RIGHT 40%: Dedicated AI Scout Chat Window -->
+    <aside class="chat-pane">
+      <div class="chat-header">
+        <div>
+          <h3>AI Cricket Scout</h3>
+          <small>Grounded in DuckDB + Live MCP Tools</small>
+        </div>
+        <button class="btn btn-ghost" type="button" onclick="clearChat()">Clear</button>
+      </div>
+
+      <div class="starter-bar">
+        <button class="chip" type="button" onclick="askFollowUp('What are the latest official board announcements from BCCI, SLC, and ECB?', null)">★ Official Boards</button>
+        <button class="chip" type="button" onclick="askFollowUp('Give me the ODI dates and match-day weather for all 3 ODIs of the Sri Lanka tour of India in a table.', null)">SL vs IND Weather</button>
+        <button class="chip" type="button" onclick="askFollowUp('What are the top players and team purses to watch in the IPL 2027 mini-auction?', null)">IPL 2027 Auction</button>
+      </div>
+
+      <div id="chat-list" class="chat-list">
+        <div class="msg bot">
+          <div class="msg-body">
+            Tap any story chip on the left—or use a quick prompt above to test live DuckDB, official board, and weather tool chaining.
+          </div>
+        </div>
+      </div>
+
+      <form class="composer" onsubmit="handleSubmit(event)">
+        <div class="composer-inner">
+          <input id="chat-input" type="text" placeholder="Ask about a story, squad, or venue weather..." autocomplete="off" />
+          <button id="send-btn" class="btn btn-primary" type="submit">Send</button>
+        </div>
+      </form>
+    </aside>
+  </div>
+
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    }
+
+    let chatHistory = [];
+    let currentStories = [];
+
+    function esc(str) {
+      return String(str || "")
+        .replace(/&/g, "&amp;").replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    }
+
+    function formatMarkdown(text) {
+      let html = esc(text)
+        .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener" style="color:var(--carrot-hover);font-weight:600;text-decoration:underline">$1 ↗</a>')
+        .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*\n]+)\*/g, "<em>$1</em>")
+        .replace(/`([^`]+)`/g, "<code>$1</code>");
+
+      const lines = html.split("\n");
+      let out = [], listTag = null, tableRows = [];
+
+      const closeList = () => {
+        if (listTag) { out.push(`</${listTag}>`); listTag = null; }
+      };
+
+      const flushTable = () => {
+        if (!tableRows.length) return;
+        const rows = tableRows.filter(r => !/^\|?[\s:-]+(\|[\s:-]+)+\|?$/.test(r.trim()));
+        if (rows.length) {
+          const parseRow = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
+          const head = parseRow(rows[0]);
+          const body = rows.slice(1).map(parseRow);
+          out.push(
+            `<div class="table-wrap"><table><thead><tr>${head.map(c => `<th>${c}</th>`).join("")}</tr></thead>` +
+            `<tbody>${body.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`
+          );
+        }
+        tableRows = [];
+      };
+
+      for (const rawLine of lines) {
+        const line = rawLine.replace(/^\s*\d+\.\s+(#{1,4}\s+)/, "$1");
+        if (/^\s*\|.+\|\s*$/.test(line)) {
+          closeList();
+          tableRows.push(line);
+          continue;
+        }
+        flushTable();
+        if (/^\s*([-*_]){3,}\s*$/.test(line)) {
+          closeList();
+          out.push('<hr style="border:0;border-top:1px solid var(--border);margin:10px 0" />');
+        } else if (/^\s*#{1,4}\s+/.test(line)) {
+          closeList();
+          out.push(`<h4>${line.replace(/^\s*#{1,4}\s+/, "")}</h4>`);
+        } else if (/^\s*[-*]\s+/.test(line)) {
+          if (listTag !== "ul") { closeList(); out.push("<ul>"); listTag = "ul"; }
+          out.push("<li>" + line.replace(/^\s*[-*]\s+/, "") + "</li>");
+        } else if (/^\s*(\d+)\.\s+/.test(line)) {
+          const num = line.match(/^\s*(\d+)\.\s+/)[1];
+          if (listTag !== "ol") { closeList(); out.push(`<ol start="${num}">`); listTag = "ol"; }
+          out.push("<li>" + line.replace(/^\s*\d+\.\s+/, "") + "</li>");
+        } else {
+          closeList();
+          if (line.trim()) out.push("<p>" + line + "</p>");
+        }
+      }
+      flushTable();
+      closeList();
+      return out.join("");
+    }
+
+    function toggleTrace(forceOpen) {
+      const el = document.getElementById("trace-steps");
+      if (forceOpen === true) el.classList.add("open");
+      else if (forceOpen === false) el.classList.remove("open");
+      else el.classList.toggle("open");
+    }
+
+    function clearChat() {
+      chatHistory = [];
+      document.getElementById("chat-list").innerHTML = `
+        <div class="msg bot">
+          <div class="msg-body">Chat cleared. Tap any story chip on the left or pick a starter prompt above.</div>
+        </div>`;
+    }
+
+    function renderTraceRow(step) {
+      const label = step.tool
+        ? `${step.step.toUpperCase()} • ${step.tool}${step.args ? " " + JSON.stringify(step.args) : ""}`
+        : `${step.step.toUpperCase()} • ${step.label || ""}`;
+      return `<div class="trace-row"><span><span class="trace-tag">▸</span> ${esc(label)}</span><span class="trace-ms">${step.ms ?? 0} ms</span></div>`;
+    }
+
+    function renderBrief(payload) {
+      if (!payload || !payload.brief) {
+        currentStories = [];
+        document.getElementById("brief-meta").textContent = "No brief generated yet today";
+        document.getElementById("cards").innerHTML =
+          `<div class="card">Click <strong>Refresh Brief</strong> above to run the live Plan → Act → Verify agent loop.</div>`;
+        return;
+      }
+      const { brief, trace, brief_date, generated_at } = payload;
+      const utcIso = /[zZ]|[+-]\d{2}:\d{2}$/.test(generated_at) ? generated_at : `${generated_at}Z`;
+      const ts = new Date(utcIso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      document.getElementById("brief-meta").textContent = `${brief_date} • Updated ${ts}`;
+
+      const noteEl = document.getElementById("editor-note");
+      noteEl.textContent = brief.editor_note;
+      noteEl.style.display = "block";
+
+      document.getElementById("weather-strip").innerHTML = (brief.weather_alerts || [])
+        .map(w => `<div class="weather-pill">⛅ ${esc(w)}</div>`).join("");
+
+      currentStories = brief.stories || [];
+      document.getElementById("cards").innerHTML = currentStories.map((s, sIdx) => {
+        const isOfficial = s.source_tier === "official_board";
+        const sourceLabel = s.source_name || (isOfficial ? "Official Board" : "ESPNcricinfo");
+        const rankStr = String(s.rank).padStart(2, "0");
+        return `
+        <article class="card ${isOfficial ? "official" : ""}">
+          <div class="card-meta">
+            <div class="badge-group">
+              <span class="rank-num">${rankStr}</span>
+              <span class="badge">${esc(s.tag)}</span>
+              <span class="badge ${isOfficial ? "badge-official" : "badge-media"}">
+                ${isOfficial ? "★ " : ""}${esc(sourceLabel)}
+              </span>
+            </div>
+            <a class="source-link" href="${esc(s.source_url)}" target="_blank" rel="noopener">Source ↗</a>
+          </div>
+          <h3>${esc(s.headline)}</h3>
+          <p>${esc(s.takeaway)}</p>
+          <div class="chips">
+            ${(s.follow_up_chips || []).map((chip, cIdx) => `
+              <button class="chip" type="button" data-story="${sIdx}" data-chip="${cIdx}">
+                ${esc(chip)}
+              </button>`).join("")}
+          </div>
+        </article>
+      `;
+      }).join("");
+
+      if (trace && trace.length) {
+        const totalMs = trace[trace.length - 1].ms || 0;
+        document.getElementById("trace-summary").textContent =
+          `Agent Loop Verified • ${trace.length} steps • ${(totalMs / 1000).toFixed(2)}s`;
+        document.getElementById("trace-steps").innerHTML = trace.map(renderTraceRow).join("");
+      }
+    }
+
+    document.getElementById("cards").addEventListener("click", (e) => {
+      const btn = e.target.closest(".chip");
+      if (!btn) return;
+      const story = currentStories[Number(btn.dataset.story)];
+      const chipText = story?.follow_up_chips?.[Number(btn.dataset.chip)];
+      if (story && chipText) {
+        askFollowUp(chipText, `Story #${story.rank}: ${story.headline} — ${story.takeaway}`);
+      }
+    });
+    
+    async function loadLiveScores() {
+    try {
+     const res = await fetch("/api/scores");
+     const data = await res.json();
+     const strip = document.getElementById("live-strip");
+     const grid = document.getElementById("live-grid");
+
+     if (!data.matches || !data.matches.length) {
+       strip.classList.remove("active");
+       grid.innerHTML = "";
+       return;
+     }
+
+     strip.classList.add("active");
+     document.getElementById("live-updated").textContent =
+       `${data.matches.length} Live • Updated ${new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`;
+
+     grid.innerHTML = data.matches.map(m => {
+          const sub = (m.summary && m.summary.trim() !== m.title.trim())
+            ? m.summary
+            : "Live scorecard ↗";
+          return `
+          <a class="score-card" href="${esc(m.url)}" target="_blank" rel="noopener">
+            <strong>${esc(m.title)}</strong>
+            <span>${esc(sub)}</span>
+          </a>`;
+        }).join("");
+        } catch (_) {}
+    }
+
+    loadLiveScores();
+    setInterval(loadLiveScores, 60000);
+
+    async function loadBrief() {
+      const res = await fetch("/api/brief");
+      const data = await res.json();
+      renderBrief(data);
+    }
+
+    async function refreshBrief() {
+      const btn = document.getElementById("refresh-btn");
+      const dot = document.getElementById("trace-dot");
+      const stepsEl = document.getElementById("trace-steps");
+      btn.disabled = true; btn.textContent = "Running Loop...";
+      dot.classList.add("pulse");
+      stepsEl.innerHTML = "";
+      toggleTrace(true);
+      document.getElementById("trace-summary").textContent = "Running Plan → Act → Verify loop...";
+
+      try {
+        const res = await fetch("/api/brief/refresh", { method: "POST" });
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const parts = buf.split("\n\n");
+          buf = parts.pop();
+          for (const part of parts) {
+            if (!part.startsWith("data: ")) continue;
+            const evt = JSON.parse(part.slice(6));
+            if (evt.type === "trace") {
+              stepsEl.innerHTML += renderTraceRow(evt.step);
+              document.getElementById("trace-summary").textContent =
+                `Running: ${evt.step.tool || evt.step.label || evt.step.step}...`;
+            } else if (evt.type === "done") {
+              renderBrief(evt.payload);
+            } else if (evt.type === "error") {
+              stepsEl.innerHTML += `<div class="trace-row" style="color:#dc2626">${esc(evt.message)}</div>`;
+            }
+          }
+        }
+      } finally {
+        dot.classList.remove("pulse");
+        btn.disabled = false; btn.textContent = "Refresh Brief";
+      }
+    }
+
+    function handleSubmit(e) {
+      e.preventDefault();
+      const input = document.getElementById("chat-input");
+      const q = input.value.trim();
+      if (!q) return;
+      input.value = "";
+      askFollowUp(q, null);
+    }
+
+    async function askFollowUp(question, storyContext) {
+      const chatList = document.getElementById("chat-list");
+      const sendBtn = document.getElementById("send-btn");
+      sendBtn.disabled = true;
+
+      const userDiv = document.createElement("div");
+      userDiv.className = "msg user";
+      userDiv.textContent = question;
+      chatList.appendChild(userDiv);
+
+      const botDiv = document.createElement("div");
+      botDiv.className = "msg bot";
+      botDiv.innerHTML = `<div class="msg-tools">▸ Agent thinking...</div><div class="msg-body"></div>`;
+      chatList.appendChild(botDiv);
+      chatList.scrollTop = chatList.scrollHeight;
+
+      const toolsEl = botDiv.querySelector(".msg-tools");
+      const bodyEl = botDiv.querySelector(".msg-body");
+      const toolBadges = [];
+      let streamedText = "";
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: question,
+            story_context: storyContext,
+            history: chatHistory.slice(-6)
+          })
+        });
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buf = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += decoder.decode(value, { stream: true });
+          const parts = buf.split("\n\n");
+          buf = parts.pop();
+          for (const part of parts) {
+            if (!part.startsWith("data: ")) continue;
+            const evt = JSON.parse(part.slice(6));
+            if (evt.type === "tool_call") {
+              toolBadges.push(`${evt.tool}(${JSON.stringify(evt.args)})`);
+              toolsEl.textContent = "▸ MCP Tools: " + toolBadges.join(" → ");
+            } else if (evt.type === "delta") {
+              streamedText += evt.text;
+              bodyEl.innerHTML = formatMarkdown(streamedText);
+              chatList.scrollTop = chatList.scrollHeight;
+            } else if (evt.type === "done") {
+              const finalOut = evt.output || streamedText;
+              bodyEl.innerHTML = formatMarkdown(finalOut);
+              if (!toolBadges.length) toolsEl.textContent = `▸ Grounded in pinned brief (${evt.elapsed_s}s)`;
+              else toolsEl.textContent = `▸ MCP Tools: ${toolBadges.join(" → ")} (${evt.elapsed_s}s)`;
+              chatHistory.push({ role: "user", content: question });
+              chatHistory.push({ role: "assistant", content: finalOut });
+            } else if (evt.type === "error") {
+              bodyEl.innerHTML = `<span style="color:#dc2626">${esc(evt.message)}</span>`;
+            }
+          }
+        }
+      } finally {
+        sendBtn.disabled = false;
+        chatList.scrollTop = chatList.scrollHeight;
+      }
+    }
+
+    loadBrief();
+  </script>
+</body>
+</html>
