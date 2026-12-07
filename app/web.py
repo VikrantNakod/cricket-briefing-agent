@@ -1,6 +1,8 @@
 import asyncio
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 import json
+import os
 from pathlib import Path
 import re
 import time
@@ -48,6 +50,7 @@ DOMESTIC_EXCLUSIONS = (
 FINISHED_MARKERS = ("won by", "match drawn", "match tied", "no result", "abandoned")
 
 _last_score_sync = 0.0
+_seed_task: asyncio.Task | None = None
 
 
 def _sse(payload: dict) -> str:
@@ -71,6 +74,10 @@ def _is_live_match(title: str, summary: str) -> bool:
 
 async def index(request):
     return FileResponse(STATIC_DIR / "index.html")
+
+
+async def healthz(request):
+    return JSONResponse({"status": "ok"})
 
 
 async def service_worker(request):
@@ -268,8 +275,65 @@ async def chat_followup(request):
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
+async def _auto_seed_on_boot():
+    """Populate DuckDB + today's brief on a fresh cloud container without blocking startup."""
+    if os.getenv("PYTEST_CURRENT_TEST") or os.getenv("DISABLE_AUTO_SEED") == "1":
+        return
+
+    today = date.today().isoformat()
+    if store.get_daily_briefing(today):
+        return
+
+    t0 = time.perf_counter()
+    try:
+        sync_stats = await asyncio.to_thread(refresh_all)
+        ingest_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+        if not os.getenv("GEMINI_API_KEY"):
+            print("[startup] Seeded feeds only (GEMINI_API_KEY not set).")
+            return
+
+        prompt = (
+            f"Curate today's ({today}) Top 5 Cricket Brief from the latest official board releases, "
+            "scores, news, and venue weather. Keep every fact strictly grounded in your MCP tools."
+        )
+        result = await curator_agent.run(prompt)
+        total_ms = round((time.perf_counter() - t0) * 1000, 1)
+
+        trace = [
+            {
+                "step": "ingest",
+                "label": (
+                    f"Auto-seeded {sync_stats.get('news_articles_upserted', 0)} articles "
+                    f"({sync_stats.get('official_board_articles', 0)} official boards)"
+                ),
+                "ms": ingest_ms,
+            },
+            {
+                "step": "verified",
+                "label": f"Verified {len(result.output.stories)} grounded stories on cold start",
+                "ms": total_ms,
+            },
+        ]
+        now = datetime.now(timezone.utc).isoformat()
+        store.save_daily_briefing(today, result.output.model_dump(), trace, now)
+        print(f"[startup] Auto-seeded brief for {today} in {total_ms}ms")
+    except Exception as exc:
+        print(f"[startup] Auto-seed skipped: {exc}")
+
+
+@asynccontextmanager
+async def lifespan(app):
+    global _seed_task
+    _seed_task = asyncio.create_task(_auto_seed_on_boot())
+    yield
+    if _seed_task and not _seed_task.done():
+        _seed_task.cancel()
+
+
 routes = [
     Route("/", index),
+    Route("/healthz", healthz),
     Route("/sw.js", service_worker),
     Route("/api/brief", get_brief),
     Route("/api/brief/refresh", refresh_brief, methods=["POST"]),
@@ -278,4 +342,4 @@ routes = [
     Mount("/static", app=StaticFiles(directory=str(STATIC_DIR)), name="static"),
 ]
 
-app = Starlette(routes=routes)
+app = Starlette(routes=routes, lifespan=lifespan)
