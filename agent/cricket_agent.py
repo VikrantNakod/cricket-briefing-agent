@@ -16,7 +16,7 @@ from pydantic_ai.mcp import MCPToolset
 from mcp_server.server import mcp
 
 cricket_agent = Agent(
-    model="google:gemini-3.5-flash-lite",
+    model="google:gemini-3.8-flash",
     name="cricket-briefing-agent",
     model_settings={"thinking": "minimal"},
     instructions=(
@@ -36,12 +36,18 @@ cricket_agent = Agent(
         "for each verified host city and report the forecast for the ACTUAL match date. NEVER guess a city "
         "or confuse the touring team with the host country.\n"
         "4. STRICT CATEGORY ISOLATION: Never mix facts across Men's, Women's, A-team, or U-19 teams.\n"
-        "5. Format schedules and multi-venue weather cleanly with Markdown tables and cite the source tier."
+        "5. Format schedules and multi-venue weather cleanly with Markdown tables and cite the source tier.\n"
         "6. NO GENERIC FILLER OR NAME GUESSING: Never invent first names (e.g., from surname-only "
         "headlines) and never pad answers with vague praise like 'vital standout performer' without "
         "backing it up with actual runs, wickets, strike rates, or match facts returned by your tools. "
         "Correct minor user typos in player names when verified by search results."
     ),
     toolsets=[MCPToolset(mcp)],
-    capabilities=[ModelFallback("google:gemini-3.8-flash")],
+    capabilities=[
+        ModelFallback(
+            "google:gemini-3.5-flash-lite",
+            "google:gemini-3.6-flash",
+            "google:gemini-3.1-flash-lite",
+        )
+    ],
 )

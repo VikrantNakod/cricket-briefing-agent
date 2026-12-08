@@ -57,6 +57,33 @@ def _sse(payload: dict) -> str:
     return f"data: {json.dumps(payload)}\n\n"
 
 
+def _unpack_errors(exc: Exception) -> list[BaseException]:
+    if isinstance(exc, BaseExceptionGroup):
+        return list(exc.exceptions)
+    return [exc]
+
+
+def _is_transient_model_error(exc: Exception) -> bool:
+    text = " ".join(str(e) for e in _unpack_errors(exc)).lower()
+    return any(
+        k in text
+        for k in ("503", "unavailable", "high demand", "429", "resource_exhausted", "overloaded", "quota")
+    )
+
+
+def _format_model_error(exc: Exception, context: str = "Scout") -> str:
+    """Log unpacked FallbackExceptionGroup details to Render and show clean UI text."""
+    details = " | ".join(f"{type(e).__name__}: {e}" for e in _unpack_errors(exc))
+    print(f"[{context.lower()}] Model failure details: {details}")
+
+    low = details.lower()
+    if "503" in low or "unavailable" in low or "high demand" in low or "overloaded" in low:
+        return "Gemini is having a brief high-demand spike (503). Give it a few seconds and try again."
+    if "429" in low or "resource_exhausted" in low or "quota" in low:
+        return "Gemini's free-tier per-minute limit was just hit. Wait ~15 seconds and try again."
+    return f"{context} error: {details}"
+
+
 def _is_international(text: str) -> bool:
     low = f" {text.lower()} "
     if any(ex in low for ex in DOMESTIC_EXCLUSIONS):
@@ -210,13 +237,13 @@ async def refresh_brief(request):
                 }
             )
         except Exception as exc:
-            yield _sse({"type": "error", "message": f"Refresh failed: {exc}"})
+            yield _sse({"type": "error", "message": _format_model_error(exc, context="Refresh")})
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
 
 async def chat_followup(request):
-    """Stream AI Cricket Scout follow-ups with live MCP tool call traces."""
+    """Stream AI Cricket Scout follow-ups with live MCP tool call traces and transient retry."""
     body = await request.json()
     message = (body.get("message") or "").strip()
     story_context = body.get("story_context")
@@ -247,30 +274,43 @@ async def chat_followup(request):
     async def event_stream():
         t0 = time.perf_counter()
         final_output = ""
-        try:
-            async with cricket_agent.run_stream_events(full_prompt) as events:
-                async for event in events:
-                    if isinstance(event, FunctionToolCallEvent):
-                        yield _sse(
-                            {
-                                "type": "tool_call",
-                                "tool": event.part.tool_name,
-                                "args": event.part.args_as_dict(),
-                            }
-                        )
-                    elif isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
-                        if event.part.content:
-                            yield _sse({"type": "delta", "text": event.part.content})
-                    elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
-                        if event.delta.content_delta:
-                            yield _sse({"type": "delta", "text": event.delta.content_delta})
-                    elif isinstance(event, AgentRunResultEvent):
-                        final_output = str(event.result.output)
+        emitted_text = False
+        max_attempts = 3
 
-            elapsed_s = round(time.perf_counter() - t0, 2)
-            yield _sse({"type": "done", "output": final_output, "elapsed_s": elapsed_s})
-        except Exception as exc:
-            yield _sse({"type": "error", "message": f"Scout error: {exc}"})
+        for attempt in range(1, max_attempts + 1):
+            try:
+                async with cricket_agent.run_stream_events(full_prompt) as events:
+                    async for event in events:
+                        if isinstance(event, FunctionToolCallEvent):
+                            yield _sse(
+                                {
+                                    "type": "tool_call",
+                                    "tool": event.part.tool_name,
+                                    "args": event.part.args_as_dict(),
+                                }
+                            )
+                        elif isinstance(event, PartStartEvent) and isinstance(event.part, TextPart):
+                            if event.part.content:
+                                emitted_text = True
+                                yield _sse({"type": "delta", "text": event.part.content})
+                        elif isinstance(event, PartDeltaEvent) and isinstance(event.delta, TextPartDelta):
+                            if event.delta.content_delta:
+                                emitted_text = True
+                                yield _sse({"type": "delta", "text": event.delta.content_delta})
+                        elif isinstance(event, AgentRunResultEvent):
+                            final_output = str(event.result.output)
+
+                elapsed_s = round(time.perf_counter() - t0, 2)
+                yield _sse({"type": "done", "output": final_output, "elapsed_s": elapsed_s})
+                return
+            except Exception as exc:
+                if not emitted_text and _is_transient_model_error(exc) and attempt < max_attempts:
+                    wait_s = attempt * 2
+                    print(f"[scout] Transient error (attempt {attempt}/{max_attempts}), retrying in {wait_s}s: {exc}")
+                    await asyncio.sleep(wait_s)
+                    continue
+                yield _sse({"type": "error", "message": _format_model_error(exc, context="Scout")})
+                return
 
     return StreamingResponse(event_stream(), media_type="text/event-stream")
 
@@ -319,7 +359,7 @@ async def _auto_seed_on_boot():
         store.save_daily_briefing(today, result.output.model_dump(), trace, now)
         print(f"[startup] Auto-seeded brief for {today} in {total_ms}ms")
     except Exception as exc:
-        print(f"[startup] Auto-seed skipped: {exc}")
+        print(f"[startup] Auto-seed skipped: {_format_model_error(exc, context='Startup')}")
 
 
 @asynccontextmanager

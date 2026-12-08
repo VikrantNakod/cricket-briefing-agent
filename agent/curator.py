@@ -55,7 +55,7 @@ class DailyBrief(BaseModel):
 
 
 curator_agent = Agent(
-    model="google:gemini-3.5-flash-lite",
+    model="google:gemini-3.8-flash",
     name="cricket-brief-curator",
     output_type=DailyBrief,
     retries={"tools": 2, "output": 2},
@@ -77,7 +77,13 @@ curator_agent = Agent(
         "verbatim from the tool output. Give each story 2-3 short follow_up_chips (under 8 words each) asking deeper 'why', 'how', or 'what next' questions—never ask a fact already answered in the headline."
     ),
     toolsets=[MCPToolset(mcp)],
-    capabilities=[ModelFallback("google:gemini-3.8-flash")],
+    capabilities=[
+        ModelFallback(
+            "google:gemini-3.5-flash-lite",
+            "google:gemini-3.6-flash",
+            "google:gemini-3.1-flash-lite",
+        )
+    ],
 )
 
 
