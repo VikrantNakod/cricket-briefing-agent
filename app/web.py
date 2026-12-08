@@ -299,6 +299,8 @@ async def chat_followup(request):
                                 yield _sse({"type": "delta", "text": event.delta.content_delta})
                         elif isinstance(event, AgentRunResultEvent):
                             final_output = str(event.result.output)
+                            used_model = getattr(event.result.response, "model_name", "unknown")
+                            print(f"[scout] Completed via {used_model} in {round(time.perf_counter() - t0, 2)}s")
 
                 elapsed_s = round(time.perf_counter() - t0, 2)
                 yield _sse({"type": "done", "output": final_output, "elapsed_s": elapsed_s})

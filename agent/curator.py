@@ -29,18 +29,15 @@ from storage.db import CricketStore
 
 store = CricketStore()
 
-_FALLBACK_MODELS = [
-    "google:gemini-3.1-flash-lite",
-    "google:gemini-4-hydrogen",
-    "google:gemini-3.8-flash",
-]
+_FALLBACK_MODELS = []
 if os.getenv("GROQ_API_KEY"):
-    _FALLBACK_MODELS.extend(
-        [
-            "groq:openai/gpt-oss-120b",
-            "groq:openai/gpt-oss-20b",
-        ]
-    )
+    _FALLBACK_MODELS.append("groq:openai/gpt-oss-120b")
+_FALLBACK_MODELS.extend(
+    [
+        "google:gemini-3.1-flash-lite",
+        "google:gemini-4-hydrogen",
+    ]
+)
 
 
 class BriefStory(BaseModel):
@@ -74,9 +71,9 @@ curator_agent = Agent(
     output_type=DailyBrief,
     retries={"tools": 2, "output": 2},
     model_settings={
-        "thinking": "low",
-        "first_event_timeout": 15.0,
-        "timeout": 30.0,
+        "thinking": False,
+        "first_event_timeout": 8.0,
+        "timeout": 25.0,
     },
     instructions=(
         f"Today's date is {date.today().isoformat()}. "
@@ -91,11 +88,13 @@ curator_agent = Agent(
         "Include at least 2 `official_board` announcements (e.g., BCCI, SLC, ECB, CA) when relevant international "
         "squads, schedules, or captaincy releases are present.\n"
         "4. STRICT CATEGORY ISOLATION & GROUNDING: Never confuse Men's, Women's, A-team, or U-19 teams "
-        "(state 'Women's' or 'Men's' clearly in headlines when relevant). Every `source_url` MUST be copied "
-        "verbatim from the tool output. Give each story 2-3 short follow_up_chips (under 8 words each) asking deeper 'why', 'how', or 'what next' questions—never ask a fact already answered in the headline."
+        "(state 'Men's' or 'Women's' explicitly in squad/series headlines so follow-up queries stay unambiguous). "
+        "Every `source_url` MUST be copied verbatim from the tool output. Give each story 2-3 short "
+        "follow_up_chips (under 8 words each) asking deeper 'why', 'how', or 'what next' questions—never ask a "
+        "fact already answered in the headline."
     ),
     toolsets=[MCPToolset(mcp)],
-    capabilities=[ModelFallback(*_FALLBACK_MODELS)],
+    capabilities=[ModelFallback(*_FALLBACK_MODELS, sticky=True)],
 )
 
 
@@ -121,7 +120,6 @@ def verify_brief_grounding(ctx: RunContext[None], output: DailyBrief) -> DailyBr
             continue
         seen_urls.add(s.source_url)
 
-        # Deterministically stamp true source metadata so the LLM cannot spoof Official Board badges
         meta = url_meta[s.source_url]
         s.source_name = meta["source"]
         s.source_tier = meta["source_tier"]  # type: ignore[assignment]
