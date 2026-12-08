@@ -1,4 +1,5 @@
 from datetime import date
+import os
 import sys
 from pathlib import Path
 from dotenv import load_dotenv
@@ -15,10 +16,27 @@ from pydantic_ai.mcp import MCPToolset
 
 from mcp_server.server import mcp
 
+_FALLBACK_MODELS = [
+    "google:gemini-3.1-flash-lite",
+    "google:gemini-4-hydrogen",
+    "google:gemini-3.8-flash",
+]
+if os.getenv("GROQ_API_KEY"):
+    _FALLBACK_MODELS.extend(
+        [
+            "groq:openai/gpt-oss-120b",
+            "groq:openai/gpt-oss-20b",
+        ]
+    )
+
 cricket_agent = Agent(
-    model="google:gemini-3.8-flash",
+    model="google:gemini-3.5-flash-lite",
     name="cricket-briefing-agent",
-    model_settings={"thinking": "minimal"},
+    model_settings={
+        "thinking": "low",
+        "first_event_timeout": 12.0,
+        "timeout": 25.0,
+    },
     instructions=(
         f"Today's date is {date.today().isoformat()}. "
         "You are a fast, sharp international cricket analyst answering follow-up questions "
@@ -43,11 +61,5 @@ cricket_agent = Agent(
         "Correct minor user typos in player names when verified by search results."
     ),
     toolsets=[MCPToolset(mcp)],
-    capabilities=[
-        ModelFallback(
-            "google:gemini-3.5-flash-lite",
-            "google:gemini-3.6-flash",
-            "google:gemini-3.1-flash-lite",
-        )
-    ],
+    capabilities=[ModelFallback(*_FALLBACK_MODELS)],
 )

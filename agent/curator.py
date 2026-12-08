@@ -1,5 +1,6 @@
 import asyncio
 from datetime import date, datetime, timezone
+import os
 import sys
 import time
 from pathlib import Path
@@ -28,6 +29,19 @@ from storage.db import CricketStore
 
 store = CricketStore()
 
+_FALLBACK_MODELS = [
+    "google:gemini-3.1-flash-lite",
+    "google:gemini-4-hydrogen",
+    "google:gemini-3.8-flash",
+]
+if os.getenv("GROQ_API_KEY"):
+    _FALLBACK_MODELS.extend(
+        [
+            "groq:openai/gpt-oss-120b",
+            "groq:openai/gpt-oss-20b",
+        ]
+    )
+
 
 class BriefStory(BaseModel):
     rank: int = Field(ge=1, le=5)
@@ -55,11 +69,15 @@ class DailyBrief(BaseModel):
 
 
 curator_agent = Agent(
-    model="google:gemini-3.8-flash",
+    model="google:gemini-3.5-flash-lite",
     name="cricket-brief-curator",
     output_type=DailyBrief,
     retries={"tools": 2, "output": 2},
-    model_settings={"thinking": "minimal"},
+    model_settings={
+        "thinking": "low",
+        "first_event_timeout": 15.0,
+        "timeout": 30.0,
+    },
     instructions=(
         f"Today's date is {date.today().isoformat()}. "
         "You are the Lead Cricket Briefing Editor curating today's Top 5 Cricket Brief for fans.\n\n"
@@ -77,13 +95,7 @@ curator_agent = Agent(
         "verbatim from the tool output. Give each story 2-3 short follow_up_chips (under 8 words each) asking deeper 'why', 'how', or 'what next' questions—never ask a fact already answered in the headline."
     ),
     toolsets=[MCPToolset(mcp)],
-    capabilities=[
-        ModelFallback(
-            "google:gemini-3.5-flash-lite",
-            "google:gemini-3.6-flash",
-            "google:gemini-3.1-flash-lite",
-        )
-    ],
+    capabilities=[ModelFallback(*_FALLBACK_MODELS)],
 )
 
 
