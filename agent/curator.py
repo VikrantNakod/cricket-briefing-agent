@@ -29,15 +29,12 @@ from storage.db import CricketStore
 
 store = CricketStore()
 
-_FALLBACK_MODELS = []
+_FALLBACK_MODELS = [
+    "google:gemini-3.1-flash-lite",
+    "google:gemini-4-hydrogen",
+]
 if os.getenv("GROQ_API_KEY"):
     _FALLBACK_MODELS.append("groq:openai/gpt-oss-120b")
-_FALLBACK_MODELS.extend(
-    [
-        "google:gemini-3.1-flash-lite",
-        "google:gemini-4-hydrogen",
-    ]
-)
 
 
 class BriefStory(BaseModel):
@@ -72,14 +69,14 @@ curator_agent = Agent(
     retries={"tools": 2, "output": 2},
     model_settings={
         "thinking": False,
-        "first_event_timeout": 8.0,
-        "timeout": 25.0,
+        "first_event_timeout": 25.0,
+        "request_timeout": 45.0,
     },
     instructions=(
         f"Today's date is {date.today().isoformat()}. "
         "You are the Lead Cricket Briefing Editor curating today's Top 5 Cricket Brief for fans.\n\n"
         "Follow this exact Plan -> Act -> Verify loop:\n"
-        "1. PLAN & GATHER: Call `get_morning_briefing(limit_scores=12, limit_news=12, limit_official=10)` ONCE "
+        "1. PLAN & GATHER: Call `get_morning_briefing(limit_scores=6, limit_news=8, limit_official=6)` ONCE "
         "to inspect current scores, official board press releases, media headlines, and cached forecasts.\n"
         "2. AUTONOMOUS WEATHER CHECK: Look at the top international fixtures/tours in those stories. "
         "If an important host city is NOT already in the cached weather list, call `get_venue_weather` "
